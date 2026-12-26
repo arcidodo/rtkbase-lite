@@ -1,0 +1,21 @@
+services:
+  rtkbase:
+    build: .
+    image: rtkbase-lite
+    container_name: rtkbase
+    restart: unless-stopped
+    devices:
+      - ${GNSS_DEVICE}:/dev/gnss
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+    environment:
+      - WEB_PASSWORD=${WEB_PASSWORD}
+      - ONOCOY_PWD=${ONOCOY_PWD:-}
+      - TZ=Europe/Amsterdam
+    networks:
+      br0:
+        ipv4_address: ${RTK_IP}
+
+networks:
+  br0:
+    external: true

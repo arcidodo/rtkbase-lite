@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTKBase-lite</title>
+<link rel="stylesheet" href="static/leaflet/leaflet.css">
+<script src="static/leaflet/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d2430; --muted: #6b7380; --line: #e3e6ea;
+    --ok: #1f9d55; --warn: #d98a00; --err: #d64545; --off: #a0a7b1; --accent: #2b6cb0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --card: #1d2128; --text: #e6e9ee; --muted: #959daa; --line: #2c323b;
+            --accent: #63a4ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .meta { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main { max-width: 1200px; margin: 0 auto; padding: 18px; display: grid; gap: 16px;
+         grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+             margin: 0 0 12px; font-weight: 600; }
+  .wide { grid-column: 1 / -1; }
+  .stream { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0;
+            border-top: 1px solid var(--line); }
+  .stream:first-of-type { border-top: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--off); }
+  .dot.connected { background: var(--ok); } .dot.waiting { background: var(--warn); }
+  .dot.error { background: var(--err); }
+  .stream .name { font-weight: 600; }
+  .stream .sub { color: var(--muted); font-size: 12.5px; word-break: break-all; }
+  .stream .right { margin-left: auto; text-align: right; white-space: nowrap; }
+  .big { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12.5px; border-top: 0; }
+  td.num, th.num { text-align: right; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+  #map { height: 300px; border-radius: 8px; }
+  .muted { color: var(--muted); }
+  .warnbox { background: color-mix(in srgb, var(--warn) 15%, transparent); border: 1px solid var(--warn);
+             border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+  form { display: grid; gap: 14px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; display: grid;
+             gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  legend { padding: 0 6px; font-weight: 600; }
+  label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+  label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  input[type=text], input[type=number], input[type=password] {
+    font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--text); width: 100%; }
+  input.bad { border-color: var(--err); }
+  .full { grid-column: 1 / -1; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  pre { background: var(--bg); border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto;
+        font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-all; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RTKBase-lite</h1>
+  <span id="runstate" class="muted"></span>
+  <span class="meta" id="meta"></span>
+</header>
+<main>
+  <section class="card">
+    <h2>Streams</h2>
+    <div id="pwdwarn" class="warnbox" hidden>Onocoy staat aan, maar het mountpoint of wachtwoord ontbreekt. Vul het in bij Instellingen.</div>
+    <div id="streams"></div>
+  </section>
+
+  <section class="card">
+    <h2>Satellieten</h2>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:8px">
+      <span class="big" id="totalsats">–</span><span class="muted">in gebruik voor correcties</span>
+    </div>
+    <table>
+      <thead><tr><th>Systeem</th><th class="num">Sats</th><th class="num">Signalen</th><th style="width:40%"></th></tr></thead>
+      <tbody id="sats"><tr><td colspan="4" class="muted">Nog geen gegevens</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Basispositie</h2>
+    <div id="map"></div>
+    <p class="muted" id="posinfo" style="margin:10px 0 0"></p>
+  </section>
+
+  <section class="card">
+    <h2>RTCM-berichten</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Omschrijving</th><th class="num">per s</th><th class="num">Totaal</th><th class="num">Laatst</th></tr></thead>
+      <tbody id="msgs"><tr><td colspan="5" class="muted">Nog geen gegevens</td></tr></tbody>
+    </table>
+    <p class="muted" id="rtcminfo" style="margin:10px 0 0"></p>
+  </section>
+
+  <section class="card wide">
+    <h2>Instellingen</h2>
+    <form id="cfg" autocomplete="off">
+      <fieldset>
+        <legend>Ontvanger en positie</legend>
+        <label>Baudrate<input type="number" name="baud"></label>
+        <label>Breedtegraad<input type="number" step="any" name="lat"></label>
+        <label>Lengtegraad<input type="number" step="any" name="lon"></label>
+        <label>Hoogte (m, ellipsoïde)<input type="number" step="any" name="height"></label>
+        <label>Antenne<input type="text" name="antenna"></label>
+        <label>Station-ID (1–4095)<input type="text" name="station_id" placeholder="leeg = uit ontvanger"></label>
+        <label class="full">RTCM-berichten<input type="text" name="msgs"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Lokale caster</legend>
+        <label class="check full"><input type="checkbox" name="local_enabled"> Aan</label>
+        <label>Poort<input type="number" name="local_port"></label>
+        <label>Mountpoint<input type="text" name="local_mount"></label>
+        <label>Gebruiker<input type="text" name="local_user"></label>
+        <label>Wachtwoord<input type="password" name="local_pwd" placeholder=""></label>
+      </fieldset>
+      <fieldset>
+        <legend>Onocoy</legend>
+        <label class="check full"><input type="checkbox" name="onocoy_enabled"> Aan</label>
+        <label>Server<input type="text" name="onocoy_host"></label>
+        <label>Poort<input type="number" name="onocoy_port"></label>
+        <label>Mountpoint<input type="text" name="onocoy_mount"></label>
+        <label>Wachtwoord<input type="password" name="onocoy_pwd" placeholder=""></label>
+      </fieldset>
+      <input type="hidden" name="device">
+      <div class="actions">
+        <button type="submit" class="primary">Opslaan en herstarten</button>
+        <button type="button" id="restart">Alleen herstarten</button>
+        <span id="cfgmsg" class="muted"></span>
+      </div>
+      <p class="muted" style="margin:0">Station-ID leeg: positie en ID komen uit de 1005/1006 van de UM980 zelf (zoals RTKBase). Ingevuld: de positie en antenne hierboven worden uitgezonden.<br>Wachtwoord leeg laten = huidige houden. Tekens <code>@ : / #</code> en spaties zijn niet toegestaan in wachtwoorden.</p>
+    </form>
+  </section>
+
+  <section class="card wide">
+    <details>
+      <summary><strong>Log</strong></summary>
+      <pre id="log" style="margin-top:10px"></pre>
+    </details>
+  </section>
+</main>
+
+<script>
+const MSG_NAMES = {
+  1004: "GPS L1/L2 obs (legacy)", 1005: "Stationpositie", 1006: "Stationpositie + hoogte",
+  1008: "Antenne-omschrijving", 1012: "GLONASS L1/L2 obs (legacy)", 1019: "GPS efemeriden",
+  1020: "GLONASS efemeriden", 1033: "Ontvanger/antenne", 1042: "BeiDou efemeriden",
+  1045: "Galileo F/NAV", 1046: "Galileo I/NAV", 1077: "GPS MSM7", 1087: "GLONASS MSM7",
+  1097: "Galileo MSM7", 1107: "SBAS MSM7", 1117: "QZSS MSM7", 1127: "BeiDou MSM7",
+  1230: "GLONASS biases"
+};
+const STATE_NL = { connected: "verbonden", waiting: "wachten", error: "fout", closed: "uit" };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function fmtBytes(n) {
+  if (n > 1e9) return (n / 1e9).toFixed(2) + " GB";
+  if (n > 1e6) return (n / 1e6).toFixed(1) + " MB";
+  if (n > 1e3) return (n / 1e3).toFixed(1) + " kB";
+  return n + " B";
+}
+function fmtDur(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + "d " : "") + (h ? h + "u " : "") + m + "m";
+}
+function haversine(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dlat = (b.lat - a.lat) * r, dlon = (b.lon - a.lon) * r;
+  const x = Math.sin(dlat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dlon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+let map, cfgMarker, rtcmMarker;
+function initMap(lat, lon) {
+  map = L.map("map").setView([lat, lon], 18);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+  cfgMarker = L.marker([lat, lon]).addTo(map).bindTooltip("Ingestelde positie");
+}
+
+function render(d) {
+  const s = d.server, r = d.rtcm;
+  $("#runstate").textContent = s.running ? "● actief" : "● gestopt";
+  $("#runstate").style.color = s.running ? "var(--ok)" : "var(--err)";
+  $("#meta").textContent = s.running ? `uptime ${fmtDur(s.uptime)}` + (s.restarts ? ` · ${s.restarts}× herstart` : "") : "";
+  $("#pwdwarn").hidden = !d.onocoy_missing_pwd;
+
+  let html = "";
+  for (const st of s.streams) {
+    let sub = st.detail ? esc(st.detail) : "";
+    let right = esc(STATE_NL[st.state] || st.state);
+    if (st.key === "input") {
+      sub = `${fmtBytes(s.input_bytes)} ontvangen`;
+      right = `${(s.input_bps / 1000).toFixed(1)} kbit/s`;
+    } else if (st.key === "local") {
+      right = st.clients ? `${st.clients} client${st.clients > 1 ? "s" : ""}` : "geen clients";
+      if (st.clients === 1 && st.message) sub += ` · ${esc(st.message)}`;
+    } else if (st.message && st.state !== "connected") {
+      sub += ` · ${esc(st.message)}`;
+    }
+    html += `<div class="stream"><span class="dot ${st.state}"></span>
+      <div><div class="name">${esc(st.name)}</div><div class="sub">${sub}</div></div>
+      <div class="right">${right}</div></div>`;
+  }
+  $("#streams").innerHTML = html || '<span class="muted">str2str start…</span>';
+
+  $("#totalsats").textContent = r.satellites.length ? r.total_sats : "–";
+  const maxs = Math.max(1, ...r.satellites.map(x => x.sats));
+  $("#sats").innerHTML = r.satellites.length ? r.satellites.map(x => `<tr>
+      <td>${esc(x.system)}</td><td class="num">${x.sats}</td><td class="num">${x.signals}</td>
+      <td><div class="bar"><span style="width:${100 * x.sats / maxs}%"></span></div></td></tr>`).join("")
+    : '<tr><td colspan="4" class="muted">Nog geen MSM-berichten</td></tr>';
+
+  $("#msgs").innerHTML = r.messages.length ? r.messages.map(m => `<tr>
+      <td>${m.type}</td><td class="muted">${esc(MSG_NAMES[m.type] || "")}</td>
+      <td class="num">${m.rate.toFixed(1)}</td><td class="num">${m.count}</td>
+      <td class="num">${m.age < 60 ? m.age.toFixed(0) + " s" : fmtDur(m.age)}</td></tr>`).join("")
+    : '<tr><td colspan="5" class="muted">Nog geen berichten</td></tr>';
+  $("#rtcminfo").textContent = r.last_frame_age === null ? "" :
+    `Laatste bericht ${r.last_frame_age} s geleden · ${fmtBytes(r.bytes)} verwerkt` +
+    (r.crc_errors ? ` · ${r.crc_errors} CRC-fouten` : "");
+
+  const p = d.position;
+  const unset = p.lat === 0 && p.lon === 0;
+  if (unset && r.station) { p.lat = r.station.lat; p.lon = r.station.lon; p.height = r.station.h; }
+  const hasMap = typeof L !== "undefined" && (!unset || r.station);
+  if (hasMap && !map) initMap(p.lat, p.lon);
+  if (hasMap) {
+    cfgMarker.setLatLng([p.lat, p.lon]);
+    cfgMarker.setOpacity(unset ? 0 : 1);
+  }
+  let info = unset ? "Geen positie ingesteld" + (r.station ? " (kaart toont de uitgezonden positie)" : "") : `Ingesteld: ${p.lat.toFixed(7)}, ${p.lon.toFixed(7)}, ${p.height.toFixed(3)} m`;
+  if (r.station) {
+    const st = r.station;
+    if (hasMap && !rtcmMarker) rtcmMarker = L.circleMarker([st.lat, st.lon], { radius: 7, color: "#d98a00" })
+      .addTo(map).bindTooltip(`Uitgezonden (${st.msg})`);
+    if (rtcmMarker) rtcmMarker.setLatLng([st.lat, st.lon]);
+    const dist = haversine(p, st);
+    info += ` · uitgezonden in ${st.msg}: ${st.lat.toFixed(7)}, ${st.lon.toFixed(7)}, ${st.h.toFixed(3)} m` +
+            (unset ? "" : ` (verschil ${dist < 1 ? (dist * 100).toFixed(1) + " cm" : dist.toFixed(2) + " m"})`);
+  }
+  $("#posinfo").textContent = info;
+}
+
+async function poll() {
+  try {
+    const res = await fetch("api/status");
+    if (res.ok) render(await res.json());
+  } catch (e) { $("#runstate").textContent = "● geen verbinding"; $("#runstate").style.color = "var(--err)"; }
+  if ($("details").open) {
+    try { const l = await (await fetch("api/log")).json(); $("#log").textContent = l.join("\n"); } catch (e) {}
+  }
+}
+
+async function loadConfig() {
+  const c = await (await fetch("api/config")).json();
+  const f = $("#cfg");
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") el.checked = !!c[el.name];
+    else if (el.type === "password") { el.value = ""; el.placeholder = c[el.name + "_set"] ? "•••••• (ingesteld)" : "niet ingesteld"; }
+    else if (c[el.name] !== undefined) el.value = c[el.name];
+  }
+}
+
+$("#cfg").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, body = {};
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    el.classList.remove("bad");
+    body[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  }
+  $("#cfgmsg").textContent = "Opslaan…";
+  const res = await fetch("api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (out.ok) { $("#cfgmsg").textContent = "Opgeslagen, str2str herstart."; loadConfig(); }
+  else {
+    $("#cfgmsg").textContent = "Controleer de rood gemarkeerde velden.";
+    for (const k of out.errors) { const el = f.elements[k]; if (el) el.classList.add("bad"); }
+  }
+});
+$("#restart").addEventListener("click", async () => {
+  await fetch("api/restart", { method: "POST" });
+  $("#cfgmsg").textContent = "Herstart aangevraagd.";
+});
+
+loadConfig();
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>
