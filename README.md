@@ -34,8 +34,10 @@ Het image wordt door GitHub Actions gebouwd en staat op
    ```
    ls -l /dev/serial/by-id/
    ```
-3. **Docker → Add Container → Template: rtkbase-lite**. Vul in: het pad van de UM980 bij
-   *GNSS-ontvanger*, een vrij IP-adres in je netwerk, een webwachtwoord en eventueel het
+3. **Docker → Add Container → Template: rtkbase-lite**. Vul bij *GNSS-ontvanger* het pad in
+   **met `:/dev/gnss` erachter**, bijvoorbeeld
+   `/dev/serial/by-id/usb-FTDI_FT230X_Basic_UART_XXXXXXXX-if00-port0:/dev/gnss`
+   (Unraid negeert anders het doelpad uit de template). Vul verder in: een vrij IP-adres in je netwerk, een webwachtwoord en eventueel het
    Onocoy-wachtwoord. **Apply**.
 
 Updaten: op het Docker-tabblad verschijnt "update ready" zodra er een nieuw image is;
@@ -56,6 +58,9 @@ docker compose up -d --build
 - **Station-ID leeg** (standaard): positie en station-ID komen uit de 1005/1006 van de UM980 zelf,
   net als bij RTKBase. **Ingevuld**: `str2str` zendt de ingestelde positie en antenne uit (`-sta`).
 - Wachtwoorden mogen geen `@ : / #` of spaties bevatten (ze staan in een NTRIP-URL).
+- Staat de ontvanger niet op `/dev/gnss` maar is er precies één serieel apparaat in de
+  container, dan gebruikt de app dat automatisch. Bij geen of meerdere apparaten staat er
+  een melding op de webpagina en in `docker logs`.
 - Poort 5015 wordt intern gebruikt om de uitgezonden stream te analyseren.
 
 ## Nieuwe versie uitbrengen

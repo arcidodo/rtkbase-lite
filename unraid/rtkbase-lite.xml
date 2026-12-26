@@ -15,7 +15,7 @@
   <TemplateURL>https://raw.githubusercontent.com/arcidodo/rtkbase-lite/main/unraid/rtkbase-lite.xml</TemplateURL>
   <Icon></Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
-  <Config Name="GNSS-ontvanger" Target="/dev/gnss" Default="" Mode="" Description="UM980, kies het pad uit /dev/serial/by-id/" Type="Device" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="GNSS-ontvanger" Target="/dev/gnss" Default="" Mode="" Description="Vul in als /dev/serial/by-id/NAAM:/dev/gnss (Unraid negeert anders het doelpad). Naam opzoeken: ls -l /dev/serial/by-id/" Type="Device" Display="always" Required="true" Mask="false"></Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/rtkbase" Mode="rw" Description="Instellingen (config.json)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/rtkbase</Config>
   <Config Name="Web-UI" Target="80" Default="80" Mode="tcp" Description="Webpagina" Type="Port" Display="always" Required="true" Mask="false">80</Config>
   <Config Name="NTRIP-caster" Target="2101" Default="2101" Mode="tcp" Description="Lokale NTRIP-caster voor rovers" Type="Port" Display="always" Required="true" Mask="false">2101</Config>

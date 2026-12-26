@@ -1,6 +1,7 @@
 """RTKBase-lite: runs RTKLIB str2str (UM980 -> local NTRIP caster + Onocoy)
 and serves a small web UI with stream status, satellites, map and settings."""
 
+import glob
 import json
 import os
 import re
@@ -146,9 +147,38 @@ class Str2Str:
         self.started = None
         self.restarts = 0
         self.restart_event = threading.Event()
+        self.device_error = ""
 
-    def build(self, cfg):
-        inp = INPUT_OVERRIDE or f"serial://{cfg['device']}:{cfg['baud']}:8:n:1:off#rtcm3"
+    def resolve_device(self, cfg):
+        """Return the serial port name for str2str (relative to /dev), or None.
+
+        Unraid's Device field ignores the template's target path, so the
+        receiver often appears under its host path instead of /dev/gnss.
+        If the configured device is missing but exactly one serial device
+        exists, use that one."""
+        dev = cfg["device"]
+        if os.path.exists(f"/dev/{dev}"):
+            self.device_error = ""
+            return dev
+        candidates = sorted({os.path.realpath(p) for p in
+                             glob.glob("/dev/serial/by-id/*") +
+                             glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")})
+        if len(candidates) == 1:
+            port = os.path.relpath(candidates[0], "/dev")
+            self.device_error = ""
+            self.add_log(f"/dev/{dev} niet gevonden, gebruik {candidates[0]}")
+            return port
+        if candidates:
+            self.device_error = (f"/dev/{dev} niet gevonden; meerdere seriële apparaten "
+                                 f"({', '.join(candidates)}). Koppel de ontvanger als "
+                                 f"host-pad:/dev/{dev}.")
+        else:
+            self.device_error = (f"Geen ontvanger gevonden op /dev/{dev}. Op Unraid: vul bij "
+                                 f"het Device-veld /dev/serial/by-id/<naam>:/dev/{dev} in.")
+        return None
+
+    def build(self, cfg, port):
+        inp = INPUT_OVERRIDE or f"serial://{port}:{cfg['baud']}:8:n:1:off#rtcm3"
         # In this str2str (rtklibexplorer demo5) -msg applies to the -out
         # options that FOLLOW it, so it must come before them.
         args = [STR2STR, "-in", inp, "-msg", cfg["msgs"],
@@ -186,7 +216,17 @@ class Str2Str:
     def run_forever(self):
         while True:
             cfg = load_config()
-            args, streams = self.build(cfg)
+            port = cfg["device"] if INPUT_OVERRIDE else self.resolve_device(cfg)
+            if port is None:
+                with self.lock:
+                    self.streams = []
+                    self.status = {}
+                if not self.log or self.device_error not in self.log[-1]:
+                    self.add_log(self.device_error)
+                self.restart_event.wait(10)
+                self.restart_event.clear()
+                continue
+            args, streams = self.build(cfg, port)
             with self.lock:
                 self.streams = streams
                 self.status = {}
@@ -229,6 +269,9 @@ class Str2Str:
                 self.parse_status(m)
             elif line:
                 self.add_log(line)
+                if "stream server start error" in line:
+                    self.add_log("een stream kon niet worden geopend: controleer de ontvanger "
+                                 "(apparaat, baudrate) en of poort 2101/5015 vrij is")
 
     def parse_status(self, m):
         states, nbytes, bps, rest = m.group(2), int(m.group(3)), int(m.group(4)), m.group(5)
@@ -244,7 +287,9 @@ class Str2Str:
             }
 
     def add_log(self, text):
-        self.log.append(time.strftime("%Y-%m-%d %H:%M:%S ") + text)
+        line = time.strftime("%Y-%m-%d %H:%M:%S ") + text
+        self.log.append(line)
+        print(line, flush=True)  # also visible in `docker logs`
 
     def snapshot(self):
         with self.lock:
@@ -272,6 +317,7 @@ class Str2Str:
                 "input_bps": st.get("bps", 0),
                 "status_age": round(time.time() - st["time"], 1) if st.get("time") else None,
                 "streams": streams,
+                "device_error": self.device_error,
             }
 
 

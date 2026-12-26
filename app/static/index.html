@@ -77,6 +77,7 @@
 <main>
   <section class="card">
     <h2>Streams</h2>
+    <div id="deverr" class="warnbox" hidden></div>
     <div id="pwdwarn" class="warnbox" hidden>Onocoy staat aan, maar het mountpoint of wachtwoord ontbreekt. Vul het in bij Instellingen.</div>
     <div id="streams"></div>
   </section>
@@ -198,6 +199,8 @@ function render(d) {
   $("#runstate").style.color = s.running ? "var(--ok)" : "var(--err)";
   $("#meta").textContent = s.running ? `uptime ${fmtDur(s.uptime)}` + (s.restarts ? ` · ${s.restarts}× herstart` : "") : "";
   $("#pwdwarn").hidden = !d.onocoy_missing_pwd;
+  $("#deverr").hidden = !s.device_error;
+  $("#deverr").textContent = s.device_error || "";
 
   let html = "";
   for (const st of s.streams) {
